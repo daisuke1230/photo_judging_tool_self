@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>攝影評審快速評分工具 (CSV 版 / 含「這是我的」)</title>
+<style>
+  :root {
+    --bg:#0f1115; --card:#171a21; --muted:#8b91a0; --text:#e7e9ee;
+    --primary:#2f81f7; --accent:#22c55e; --warn:#f59e0b; --border:#222734;
+  }
+  html,body{height:100%}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans TC","PingFang TC","Microsoft JhengHei",Arial,sans-serif;background:var(--bg);color:var(--text)}
+  .container{max-width:1200px;margin:0 auto;padding:16px}
+  h1{font-size:20px;font-weight:700;margin:0 0 12px}
+  .toolbar,.panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:14px}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  label{font-size:14px;color:var(--muted)}
+  input[type="text"]{background:#0c0f14;border:1px solid var(--border);color:var(--text);border-radius:10px;padding:8px 10px;outline:none;min-width:220px}
+  input[type="file"]{color:var(--text)}
+  .btn{background:#12161f;border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:10px;cursor:pointer;font-weight:600}
+  .btn:hover{border-color:#2a3345}
+  .btn.primary{background:var(--primary);border-color:transparent;color:#fff}
+  .btn.success{background:var(--accent);border-color:transparent;color:#0a0f0a}
+  .btn.warn{background:var(--warn);border-color:transparent;color:#0f0a05}
+  .btn.ghost{background:transparent;border:1px dashed var(--border)}
+  .grid{display:grid;grid-template-columns:1fr 360px;gap:14px}
+  .viewer{background:#0c0f14;border:1px solid var(--border);border-radius:14px;height:68vh;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .viewer img{max-height:100%;max-width:100%;object-fit:contain;display:block}
+  .scorecard{background:#0c0f14;border:1px solid var(--border);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px;max-height:68vh;overflow:auto}
+  .score-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .score-name{min-width:90px;font-weight:600}
+  /* 單行顯示，字體與間距縮小以避免出現 bar */
+  .score-buttons{display:flex;gap:4px;flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
+  .score-buttons button{background:#141924;border:1px solid #2a3345;color:#cfd6e6;border-radius:8px;padding:4px 6px;min-width:24px;font-size:12px;cursor:pointer;font-weight:700}
+  .score-buttons button.active{background:var(--primary);color:#fff;border-color:transparent}
+  .nav{display:flex;justify-content:space-between;gap:8px}
+  .muted{color:var(--muted);font-size:12px}
+  .divider{height:1px;background:var(--border);margin:6px 0}
+  .flex{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .right{margin-left:auto}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{border-bottom:1px solid var(--border);padding:8px;text-align:left}
+  .pill{padding:4px 8px;border-radius:999px;border:1px solid var(--border);font-size:12px;color:var(--muted)}
+  .tabbar{display:flex;gap:8px}
+  .tabbar .tab{padding:8px 12px;border-radius:10px;border:1px solid var(--border);cursor:pointer}
+  .tab.active{background:#1a2232}
+  .hidden{display:none !important}
+  .self-toggle{margin-left:auto}
+  .disabled .score-buttons button{opacity:.5;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>攝影評審快速評分工具（CSV 版 / 本地）</h1>
+  <div class="toolbar row">
+    <div class="tabbar">
+      <div class="tab active" data-tab="judge">評審模式</div>
+      <div class="tab" data-tab="combine">成績合併</div>
+    </div>
+    <span class="pill">僅本地運作，無上傳</span>
+  </div>
+
+  <!-- 評審模式 -->
+  <div id="tab-judge" class="panel">
+    <div class="row">
+      <div class="flex">
+        <label>評審姓名</label>
+        <input type="text" id="judgeName" placeholder="請輸入評審姓名" />
+      </div>
+      <div class="flex">
+        <label>載入照片資料夾</label>
+        <input type="file" id="folderInput" webkitdirectory multiple accept="image/jpeg,image/jpg,image/png" />
+      </div>
+      <button class="btn ghost" id="btnReset">重置目前評分</button>
+      <label class="self-toggle"><input type="checkbox" id="selfCheckbox"> 這是我的（四分項輸出 self）</label>
+      <span class="muted">提示：可拖曳整個資料夾到頁面也能讀取。</span>
+    </div>
+
+    <div class="grid" style="margin-top:10px">
+      <div class="viewer"><img id="photoDisplay" alt="預覽圖片" /></div>
+      <div class="scorecard" id="scoreCard">
+        <div class="flex">
+          <div>作品名稱：</div>
+          <input type="text" id="titleInput" placeholder="預設為檔名，可自行調整以對應作品名" />
+        </div>
+        <div class="divider"></div>
+        <div class="score-row">
+          <div class="score-name">構圖</div>
+          <div class="score-buttons" data-cat="composition"></div>
+        </div>
+        <div class="score-row">
+          <div class="score-name">色彩光影</div>
+          <div class="score-buttons" data-cat="colorLighting"></div>
+        </div>
+        <div class="score-row">
+          <div class="score-name">景物搭配</div>
+          <div class="score-buttons" data-cat="scene"></div>
+        </div>
+        <div class="score-row">
+          <div class="score-name">肢體意象</div>
+          <div class="score-buttons" data-cat="bodyImage"></div>
+        </div>
+        <div class="divider"></div>
+        <div class="nav">
+          <div class="flex">
+            <button class="btn" id="prevBtn">上一張 ⟵</button>
+            <button class="btn" id="nextBtn">下一張 ⟶</button>
+          </div>
+          <div class="flex right">
+            <span class="muted" id="progressText">0 / 0</span>
+            <button class="btn primary" id="btnExport">匯出評分 CSV</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 成績合併 -->
+  <div id="tab-combine" class="panel hidden">
+    <div class="row">
+      <div class="flex">
+        <label>載入三位評審的 CSV（可一次多選）</label>
+        <input type="file" id="scoreFiles" multiple accept=".csv" />
+      </div>
+      <button class="btn primary" id="btnCombine">合併並計算排名</button>
+      <button class="btn success" id="btnExportCombined">匯出合併結果 CSV</button>
+    </div>
+    <div class="divider"></div>
+    <div id="combineResult">
+      <table>
+        <thead><tr><th>名次</th><th>作品名</th><th>三位評審總分</th><th>備註</th></tr></thead>
+        <tbody id="combineBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="muted">版本：2025-09 | 建議使用 Chrome / Edge / Safari 最新版</div>
+</div>
+
+<script>
+  // 狀態
+  let files = [];
+  let currentIndex = 0;
+  let scoresData = []; // {file, name, selfOwned:boolean, scores{composition,colorLighting,scene,bodyImage}}
+  const imgEl = document.getElementById('photoDisplay');
+  const titleInput = document.getElementById('titleInput');
+  const progressText = document.getElementById('progressText');
+  const judgeNameInput = document.getElementById('judgeName');
+  const selfCheckbox = document.getElementById('selfCheckbox');
+  const scoreCard = document.getElementById('scoreCard');
+
+  function buildScoreButtons() {
+    document.querySelectorAll('.score-buttons').forEach(box => {
+      const cat = box.dataset.cat;
+      box.innerHTML = '';
+      for (let i=0;i<=10;i++){
+        const btn = document.createElement('button');
+        btn.textContent = String(i);
+        btn.addEventListener('click', () => setScore(cat, i, btn));
+        box.appendChild(btn);
+      }
+    });
+  }
+  buildScoreButtons();
+
+  function setScore(cat, val, btn) {
+    const row = btn.parentElement;
+    row.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const item = scoresData[currentIndex];
+    if (!item) return;
+    item.scores[cat] = val;
+    if (Object.values(item.scores).every(v => Number.isInteger(v)) && !item.selfOwned) {
+      setTimeout(() => goNext(), 120);
+    }
+  }
+
+  function displayImage(index) {
+    const item = scoresData[index];
+    if (!item) { imgEl.removeAttribute('src'); titleInput.value=''; progressText.textContent='0 / 0'; selfCheckbox.checked=false; scoreCard.classList.remove('disabled'); return; }
+    if (imgEl.src) URL.revokeObjectURL(imgEl.src);
+    imgEl.src = URL.createObjectURL(item.file);
+    titleInput.value = item.name || getDisplayName(item.file);
+
+    ['composition','colorLighting','scene','bodyImage'].forEach(cat => {
+      const box = document.querySelector(`.score-buttons[data-cat="${cat}"]`);
+      box.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+      const val = item.scores[cat];
+      if (Number.isInteger(val)) {
+        const btn = Array.from(box.children).find(b => b.textContent === String(val));
+        if (btn) btn.classList.add('active');
+      }
+    });
+
+    selfCheckbox.checked = !!item.selfOwned;
+    scoreCard.classList.toggle('disabled', !!item.selfOwned);
+    progressText.textContent = (index+1) + ' / ' + files.length;
+  }
+
+  function getDisplayName(file) {
+    const n = file.name;
+    const dot = n.lastIndexOf('.');
+    return dot > 0 ? n.slice(0, dot) : n;
+  }
+
+  const folderInput = document.getElementById('folderInput');
+  folderInput.addEventListener('change', () => {
+    files = Array.from(folderInput.files).filter(f => /^image\//.test(f.type));
+    files.sort((a,b)=> a.name.localeCompare(b.name, 'zh-Hant'));
+    scoresData = files.map(f => ({
+      file: f,
+      name: getDisplayName(f),
+      selfOwned: false,
+      scores: {composition:null, colorLighting:null, scene:null, bodyImage:null}
+    }));
+    currentIndex = 0;
+    displayImage(currentIndex);
+  });
+
+  // 拖曳匯入
+  document.addEventListener('dragover', e => { e.preventDefault(); });
+  document.addEventListener('drop', async e => {
+    e.preventDefault();
+    if (!e.dataTransfer || !e.dataTransfer.items) return;
+    const items = Array.from(e.dataTransfer.items);
+    const filePromises = [];
+    for (const it of items) {
+      if (typeof it.webkitGetAsEntry === 'function') {
+        const entry = it.webkitGetAsEntry();
+        if (entry) filePromises.push(readEntryRecursively(entry));
+      } else {
+        const f = it.getAsFile();
+        if (f) filePromises.push(Promise.resolve([f]));
+      }
+    }
+    const nested = await Promise.all(filePromises);
+    const flat = nested.flat().filter(Boolean);
+    if (flat.length) {
+      const imgs = flat.filter(f => /^image\//.test(f.type));
+      imgs.sort((a,b)=> a.name.localeCompare(b.name, 'zh-Hant'));
+      files = imgs;
+      scoresData = files.map(f => ({
+        file: f,
+        name: getDisplayName(f),
+        selfOwned:false,
+        scores: {composition:null, colorLighting:null, scene:null, bodyImage:null}
+      }));
+      currentIndex = 0;
+      displayImage(currentIndex);
+    }
+  });
+
+  function readEntryRecursively(entry){
+    return new Promise(resolve => {
+      if (entry.isFile) {
+        entry.file(f => resolve([f]));
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const out = [];
+        const readBatch = () => reader.readEntries(async entries => {
+          if (!entries.length) return resolve(out);
+          for (const en of entries) {
+            const res = await readEntryRecursively(en);
+            out.push(...res);
+          }
+          readBatch();
+        });
+        readBatch();
+      } else resolve([]);
+    });
+  }
+
+  function goPrev(){ if (currentIndex>0){ currentIndex--; displayImage(currentIndex);} }
+  function goNext(){
+    if (currentIndex<files.length-1){
+      currentIndex++;
+      displayImage(currentIndex);
+    }
+  }
+  document.getElementById('prevBtn').addEventListener('click', goPrev);
+  document.getElementById('nextBtn').addEventListener('click', goNext);
+  document.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') goPrev(); if (e.key === 'ArrowRight') goNext(); });
+
+  titleInput.addEventListener('change', e => { const item = scoresData[currentIndex]; if (item) item.name = e.target.value.trim(); });
+
+  document.getElementById('btnReset').addEventListener('click', () => {
+    const item = scoresData[currentIndex];
+    if (!item) return;
+    if (!confirm('確定重置此照片的四項評分？')) return;
+    item.scores = {composition:null, colorLighting:null, scene:null, bodyImage:null};
+    displayImage(currentIndex);
+  });
+
+  // 「這是我的」：記錄旗標並停用分數按鈕；勾選後直接跳下一張
+  selfCheckbox.addEventListener('change', (e) => {
+    const item = scoresData[currentIndex];
+    if (!item) return;
+    item.selfOwned = e.target.checked;
+    scoreCard.classList.toggle('disabled', !!item.selfOwned);
+    if (item.selfOwned) {
+      // 清除已有分數（避免誤匯出數字）
+      item.scores = {composition:null, colorLighting:null, scene:null, bodyImage:null};
+      displayImage(currentIndex);
+      goNext();
+    }
+  });
+
+  // 匯出 CSV（四分項全輸出 self 於自評作品；總分留空；仍保留於 CSV）
+  document.getElementById('btnExport').addEventListener('click', () => {
+    if (!scoresData.length) { alert('尚未載入任何照片。'); return; }
+    const judge = (judgeNameInput.value || '').trim() || '未命名評審';
+
+    const rows = [];
+    rows.push(['填單人', judge]);
+    rows.push(['項次','作品名','構圖','色彩光影','景物搭配','肢體意象','總分']);
+
+    let idx = 1;
+    scoresData.forEach((item) => {
+      const s = item.scores;
+      if (item.selfOwned) {
+        rows.push([idx++, item.name, 'self','self','self','self','']);
+      } else {
+        const c1 = Number.isInteger(s.composition) ? s.composition : '';
+        const c2 = Number.isInteger(s.colorLighting) ? s.colorLighting : '';
+        const c3 = Number.isInteger(s.scene) ? s.scene : '';
+        const c4 = Number.isInteger(s.bodyImage) ? s.bodyImage : '';
+        const total = [c1,c2,c3,c4].every(n => n!== '') ? (c1+c2+c3+c4) : '';
+        rows.push([idx++, item.name, c1, c2, c3, c4, total]);
+      }
+    });
+
+    const csv = rows.map(r => r.map(v => {
+      if (v==null) return '';
+      const s = String(v).replace(/"/g,'""');
+      return /[",\n]/.test(s) ? `"${s}"` : s;
+    }).join(',')).join('\n');
+
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `評分表_${judge}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+
+  // 頁籤
+  const tabs = document.querySelectorAll('.tabbar .tab');
+  tabs.forEach(t => t.addEventListener('click', () => {
+    tabs.forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    document.getElementById('tab-judge').classList.toggle('hidden', t.dataset.tab !== 'judge');
+    document.getElementById('tab-combine').classList.toggle('hidden', t.dataset.tab !== 'combine');
+  }));
+
+  // 解析 CSV（抓作品名、總分、以及是否出現 self）
+  async function parseCsvFile(file){
+    const text = await file.text();
+    const lines = text.split(/\r?\n/).filter(l => l.trim().length>0);
+    if (lines.length < 2) return [];
+    const parseLine = (line)=>{
+      const out=[]; let cur=''; let inQ=false;
+      for(let i=0;i<line.length;i++){
+        const ch=line[i];
+        if (inQ){
+          if (ch === '"' && line[i+1] === '"'){ cur+='"'; i++; }
+          else if (ch === '"'){ inQ=false; }
+          else { cur+=ch; }
+        }else{
+          if (ch === ','){ out.push(cur); cur=''; }
+          else if (ch === '"'){ inQ=true; }
+          else { cur+=ch; }
+        }
+      }
+      out.push(cur);
+      return out;
+    };
+    const data = [];
+    for (let i=2;i<lines.length;i++){
+      const cols = parseLine(lines[i]);
+      const title = (cols[1]||'').trim();
+      const c1= (cols[2]||'').trim().toLowerCase();
+      const c2= (cols[3]||'').trim().toLowerCase();
+      const c3= (cols[4]||'').trim().toLowerCase();
+      const c4= (cols[5]||'').trim().toLowerCase();
+      const isSelf = [c1,c2,c3,c4].some(v => v === 'self');
+      const total = Number(cols[6]||0) || 0;
+      if (title) data.push({title, total, isSelf});
+    }
+    return data;
+  }
+
+  // 合併
+  let combinedCache = [];
+  document.getElementById('scoreFiles').addEventListener('change', async (e) => {
+    combinedCache = [];
+    const files = Array.from(e.target.files || []);
+    for (const f of files) {
+      const rows = await parseCsvFile(f);
+      combinedCache.push(rows);
+    }
+    alert(`已讀取 ${combinedCache.length} 份評分表（CSV）。`);
+  });
+
+  function combineScores() {
+    if (!combinedCache.length) { alert('尚未載入評分表。'); return; }
+    const combined = new Map(); // title -> {sum, hasSelf}
+    for (const list of combinedCache) {
+      for (const r of list) {
+        const prev = combined.get(r.title) || {sum:0, hasSelf:false};
+        combined.set(r.title, {sum: prev.sum + (r.total||0), hasSelf: prev.hasSelf || r.isSelf});
+      }
+    }
+    const arr = Array.from(combined.entries()).sort((a,b)=> b[1].sum - a[1].sum);
+    const tbody = document.getElementById('combineBody');
+    tbody.innerHTML = '';
+    arr.forEach((it, idx) => {
+      const title = it[0];
+      const sum = it[1].sum;
+      const note = it[1].hasSelf ? '（含有評審自己的作品）' : '';
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${idx+1}</td><td>${escapeHtml(title)}</td><td>${sum}</td><td>${note}</td>`;
+      tbody.appendChild(tr);
+    });
+    return arr;
+  }
+
+  document.getElementById('btnCombine').addEventListener('click', () => {
+    const arr = combineScores();
+    if (arr) alert('合併完成，已呈現完整排名。');
+  });
+
+  document.getElementById('btnExportCombined').addEventListener('click', () => {
+    const arr = combineScores();
+    if (!arr) return;
+    const rows = [['名次','作品名','三位評審總分','備註']];
+    arr.forEach((it, idx) => {
+      const note = it[1].hasSelf ? '（含有評審自己的作品）' : '';
+      rows.push([idx+1, it[0], it[1].sum, note]);
+    });
+    const csv = rows.map(r => r.map(v => {
+      const s = String(v).replace(/"/g,'""');
+      return /[",\n]/.test(s) ? `"${s}"` : s;
+    }).join(',')).join('\n');
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '合併排名.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+
+  function escapeHtml(s){ return s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+</script>
+</body>
+</html>
